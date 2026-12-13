@@ -748,6 +748,99 @@ class QtWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.window.plan.removals, 1)
         self.assertIn('nc:operation="remove"', self.window.preview.toPlainText())
 
+    def test_conf_monitor_lights_track_sync_state_and_clear_when_data_is_missing(self):
+        from netconf_console.gui.sync_test import Source, SyncStatus
+
+        page = self.window.sync_test_page
+        for value, lit in (("FREERUN", "FREERUN"), ("HOLDOVER", "HOLDOVER"),
+                           ("LOCKED", "LOCKED"), ("", None)):
+            status = SyncStatus(value, "LOCKED", (Source("0", "PARENT", "6"),), "", ())
+            page.show_sample("2026-12-13T07:05:18.295+08:00", status, ("0", "6"))
+            self.assertEqual([name for name, (lamp, _) in page.sync_lamps.items() if lamp.property("lit")],
+                             [lit] if lit else [])
+        self.assertFalse(page.source_table.isHidden())
+        page.clear_sample("本次取樣無資料")
+        self.assertTrue(page.source_table.isHidden())
+        self.assertFalse(any(lamp.property("lit") for lamp, _ in page.sync_lamps.values()))
+
+    def test_conf_monitor_history_lamps_and_shared_xml_follow_the_selected_table(self):
+        from netconf_console.gui.sync_test import SyncStatus
+
+        page = self.window.sync_test_page
+        page.monitor = SimpleNamespace(manager=SimpleNamespace(session_id=7))
+        stamp = "2026-12-13T07:05:18.295+08:00"
+        event_time = "2026-12-13T07:05:18.295+08:00"
+        status = SyncStatus("HOLDOVER", "UNLOCKED", (), "LOCKED", ())
+        sample_xml = "<data><sync-state>HOLDOVER</sync-state></data>"
+        event_xml = "<notification><sync-state>FREERUN</sync-state></notification>"
+        try:
+            page.add_evidence(page.samples, "sample", stamp, xml=sample_xml, status=status,
+                              elapsed_ms=20, ptp_reference_port="", ptp_reference_clock_class="")
+            sample = page.samples.topLevelItem(0)
+            for column, state in ((2, "HOLDOVER"), (3, "UNLOCKED"), (6, "LOCKED")):
+                self.assertEqual(sample.icon(column).cacheKey(), page.state_icons[state].cacheKey())
+            self.assertTrue(sample.icon(5).isNull())
+
+            page.add_evidence(page.notifications, "notification", stamp, xml=event_xml,
+                              name="synchronization-state-change", value="FREERUN", event_time=event_time)
+            event = page.notifications.topLevelItem(0)
+            self.assertEqual(event.icon(3).cacheKey(), page.state_icons["FREERUN"].cacheKey())
+            self.assertEqual(event.toolTip(4), event_time)
+            self.assertIn("HOLDOVER", page.xml.toPlainText())
+
+            page.notifications.itemClicked.emit(event, 3)
+            self.assertIn("同步通知", page.xml_caption.text())
+            self.assertIn("FREERUN", page.xml.toPlainText())
+            page.add_evidence(page.samples, "sample", stamp, xml=sample_xml, status=status,
+                              elapsed_ms=21, ptp_reference_port="", ptp_reference_clock_class="")
+            self.assertIn("FREERUN", page.xml.toPlainText())
+            page.samples.itemClicked.emit(sample, 2)
+            self.assertIn("每秒取樣", page.xml_caption.text())
+            self.assertIn("HOLDOVER", page.xml.toPlainText())
+        finally:
+            page.monitor = None
+
+    def test_conf_monitor_history_shows_reported_ptp_and_synce_source_states(self):
+        from netconf_console.gui.sync_test import Source, SyncStatus
+
+        page = self.window.sync_test_page
+        page.monitor = SimpleNamespace(manager=SimpleNamespace(session_id=7))
+        stamp = "2026-12-13T07:05:18.295+08:00"
+        parent = Source("0", "PARENT", "6")
+        rejected = Source("1", "NOK", "140")
+        synce_rejected = Source("0", "NOK", "15")
+        try:
+            status = SyncStatus("HOLDOVER", "UNLOCKED", (parent, rejected), "UNLOCKED", (synce_rejected,))
+            page.add_evidence(page.samples, "sample", stamp, status=status, elapsed_ms=20,
+                              ptp_reference_port="1", ptp_reference_clock_class="140")
+            row = page.samples.topLevelItem(0)
+            self.assertEqual((row.text(4), row.text(5), row.text(7)), ("NOK", "140", "NOK"))
+            self.assertIn("port 0 · PARENT", row.toolTip(4))
+            self.assertIn("port 1 · NOK · PTP class¹ 採用", row.toolTip(4))
+
+            status = SyncStatus("LOCKED", "LOCKED", (parent,), "LOCKED",
+                                (synce_rejected, Source("1", "PARENT", "2")))
+            page.add_evidence(page.samples, "sample", stamp, status=status, elapsed_ms=20,
+                              ptp_reference_port="0", ptp_reference_clock_class="6")
+            row = page.samples.topLevelItem(0)
+            self.assertEqual((row.text(4), row.text(5), row.text(7)), ("PARENT", "6", "多種狀態"))
+            self.assertIn("port 0 · NOK", row.toolTip(7))
+            self.assertIn("port 1 · PARENT", row.toolTip(7))
+
+            status = SyncStatus("FREERUN", "UNLOCKED", (Source("0", "DISABLED", ""),), "", ())
+            page.add_evidence(page.samples, "sample", stamp, status=status, elapsed_ms=20,
+                              ptp_reference_port="0", ptp_reference_clock_class="255")
+            row = page.samples.topLevelItem(0)
+            self.assertEqual((row.text(4), row.text(5), row.text(7)), ("DISABLED", "255", "—"))
+
+            status = SyncStatus("FREERUN", "UNLOCKED", (), "UNLOCKED", (Source("0", "", ""),))
+            page.add_evidence(page.samples, "sample", stamp, status=status, elapsed_ms=20,
+                              ptp_reference_port="", ptp_reference_clock_class="255")
+            row = page.samples.topLevelItem(0)
+            self.assertEqual((row.text(4), row.text(5), row.text(7)), ("—", "255", "—"))
+        finally:
+            page.monitor = None
+
     def test_qt_layout_has_explicit_tabs_footer_and_native_tree_indentation(self):
         self.assertEqual(
             [self.window.tabs.tabText(i) for i in range(self.window.tabs.count())],
@@ -759,7 +852,7 @@ class QtWorkspaceTests(unittest.TestCase):
                           for i in range(self.window.workspace_tabs.count())],
                          ["資料/XML", "RPC", "Subscription", "Notification",
                           "Measurement範本", "Fault Management範本", "NETCONF Stream訂閱範本",
-                          "Software Update", "Session(s)管理"])
+                          "Software Update", "Session(s)管理", "CONF 3.3.2"])
         self.assertEqual(self.window.source_box.currentText(), "running")
         self.assertFalse(self.window.checks["show_candidates"].isChecked())
         self.assertEqual(self.window.tree.indentation(), 18)

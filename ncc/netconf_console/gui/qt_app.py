@@ -45,6 +45,7 @@ from . import backups, events, lifecycle, raw_rpc, reconcile, safety, system_bac
 from . import subscription_templates
 from .subscription_widgets import NotificationTemplatePanel
 from .software_widgets import SoftwareUpdatePage
+from .sync_test_widgets import SyncTestPage
 from .audit import AuditLog
 from .connection_diagnostics import DiagnosticRun, report_text
 from .drafts import DraftShelf, schema_fingerprint
@@ -1309,6 +1310,8 @@ class QtMainWindow(QMainWindow):
         self.workspace_tabs.addTab(self.software_page, "Software Update")
         self.session_page = self._build_session_page()
         self.workspace_tabs.addTab(self.session_page, "Session(s)管理")
+        self.sync_test_page = SyncTestPage(self)
+        self.workspace_tabs.addTab(self.sync_test_page, "CONF 3.3.2")
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -3284,6 +3287,7 @@ class QtMainWindow(QMainWindow):
         self._run("中斷連線…", lambda _progress: self.client.disconnect(), self._clear_session)
 
     def _clear_session(self, _value=None):
+        self.sync_test_page.stop("主要 NETCONF 連線已中斷")
         if self.main_session_record is not None:
             record = self.main_session_record
             record.status = "已中斷"
@@ -4615,6 +4619,7 @@ class QtMainWindow(QMainWindow):
         return True
 
     def _sync_rpc_controls(self):
+        self.sync_test_page.sync()
         idle = not self.busy
         connected = self.client.connected and not self.demo
         allowed = bool(connected and idle and not self._pending() and self._rpc_allowed())
@@ -7589,6 +7594,7 @@ class QtMainWindow(QMainWindow):
             return
         if self.busy or self._task_thread is not None:
             self._close_requested = True
+            self.sync_test_page.stop()
             self.software_page.cancel()
             self.reconnect_enabled = False
             self.reconnect_due = None
@@ -7618,6 +7624,9 @@ class QtMainWindow(QMainWindow):
         if self.admin_connection is not None:
             operations[id(self.admin_connection)] = self.admin_connection.close
         operations[id(self.software_page.download_source)] = self.software_page.download_source.close_local
+        self.sync_test_page.stop()
+        if self.sync_test_page.monitor is not None:
+            operations[id(self.sync_test_page)] = self.sync_test_page.monitor.join
         for record in self.session_records:
             record.watchdog_pending = False
         event.ignore()
@@ -7787,6 +7796,7 @@ def self_test(window):
     expected_workspace_tabs = [tr(label) for label in (
         "資料/XML", "RPC", "Subscription", "Notification", "Measurement範本",
         "Fault Management範本", "NETCONF Stream訂閱範本", "Software Update", "Session(s)管理",
+        "CONF 3.3.2",
     )]
     passed = (required["source_default"] == "running"
               and required["session_keepalive_default"] and required["auto_reconnect_default"]

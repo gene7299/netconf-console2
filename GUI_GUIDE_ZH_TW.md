@@ -1,4 +1,15 @@
-# NETCONF Windows GUI 操作說明（3.14.5）
+# NETCONF Windows GUI 操作說明（3.14.10）
+
+## CONF 3.3.2 同步測試
+
+1. 連上 O-RU 或 Cobra Mock 後，開啟「CONF 3.3.2」頁籤。選擇「僅 PTP」或「PTP + SyncE」，按「開始監測」。
+2. 依規格在 CUSM-E 提供輸入。每秒讀回後，左側依 sync-state、PTP／SyncE 鎖定及來源、clock-class、QL 和 DUT 回報的允收設定，自動比對表 3.3.2-2 或 3.3.2-3。左側燈號顯示最新 NETCONF 同步狀態，FREERUN 為紅色、HOLDOVER 為黃色、LOCKED 為綠色。
+3. 「候選步驟」表示同一回報符合多個步驟。「推定」使用本輪觀察到的變化和測試順序，例如看到 PTP 降級後恢復正常。相同的連續取樣不會自行推進。變更測試模式或重新開始監測會重新累積判讀依據。
+4. 左側「每秒取樣」保留各筆判讀與實際回報，並顯示同步與鎖定燈號。UNLOCKED 顯示紅色。PTP source、SyncE source 取自該筆 NETCONF 回報，游標停在欄位上可查看各埠狀態。PTP class¹ 選到來源時，PTP source 顯示同一埠的狀態。來源未回報時顯示「—」。點選任一列可看原始 XML。
+5. 右側「同步通知」與取樣表同時顯示。狀態通知會在值旁顯示燈號。點選任一表格的列可在下方查看對應 XML。通知使用獨立 session 訂閱 synchronization-state-change、ptp-state-change、synce-state-change，保留電腦接收時間、DUT eventTime 及最近取樣的判讀。使用 Call Home 時，監測頁會等待 DUT 建立第二條連線。
+6. 按「停止監測」結束輪詢及訂閱。「匯出監測 JSON」保留最近 3600 筆取樣／操作及 1000 筆通知／訂閱紀錄，包含候選步驟、推定依據與原始 XML。
+
+頁面判讀的是 M-Plane 回報與變化順序。完整規格測試仍需依 CUSM-E 的實際輸入及規格順序核對。
 
 ## 重新讀取時保留目前檢視
 
